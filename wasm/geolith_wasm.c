@@ -55,7 +55,8 @@ static int       emulator_ready = 0;
 static int       current_system = SYSTEM_MVS;
 static int       current_region = REGION_EU;
 static int       freeplay_enabled = 1;
-static int       crop_overscan = 1; /* 304x224 centered inside 320x224 or full 320x224 */
+static int       crop_overscan = 0; /* Full 320x224 by default to avoid clipping HUD/sprites near edges */
+static unsigned  sprite_limit = 381; /* 381 removes 96 sprites/line dropout; selectable in UI */
 static size_t    audio_rate = 44100;
 
 static uint32_t  pad_state[2] = { 0, 0 };
@@ -214,7 +215,7 @@ int neogeo_load(const uint8_t *bios_ptr, size_t bios_size,
 
     geo_lspc_set_buffer(vbuf);
     geo_lspc_set_palette(0); /* Authentic resistor network palette */
-    geo_lspc_set_sprlimit(96);
+    geo_lspc_set_sprlimit(sprite_limit);
 
     geo_mixer_set_buffer(abuf);
     geo_mixer_set_callback(wasm_audio_cb);
@@ -290,6 +291,14 @@ void neogeo_set_freeplay(int enabled) {
 EMSCRIPTEN_KEEPALIVE
 void neogeo_set_crop(int enabled) {
     crop_overscan = enabled ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neogeo_set_sprlimit(int limit) {
+    if (limit < 96) limit = 96;
+    if (limit > 381) limit = 381;
+    sprite_limit = (unsigned)limit;
+    geo_lspc_set_sprlimit(sprite_limit);
 }
 
 EMSCRIPTEN_KEEPALIVE

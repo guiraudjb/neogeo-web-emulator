@@ -79,7 +79,7 @@ emcc -O3 -DNDEBUG \
   -s INITIAL_MEMORY=67108864 \
   -s MAXIMUM_MEMORY=536870912 \
   -s ENVIRONMENT=web \
-  -s EXPORTED_FUNCTIONS='["_malloc","_free","_neogeo_init","_neogeo_load","_neogeo_reset","_neogeo_set_input","_neogeo_set_freeplay","_neogeo_set_crop","_neogeo_run_frame","_neogeo_run_frame_ex","_neogeo_get_frame_ptr","_neogeo_get_width","_neogeo_get_height","_neogeo_get_audio_ptr","_neogeo_get_audio_samples","_neogeo_state_size","_neogeo_state_save","_neogeo_state_load","_neogeo_get_last_error"]' \
+  -s EXPORTED_FUNCTIONS='["_malloc","_free","_neogeo_init","_neogeo_load","_neogeo_reset","_neogeo_set_input","_neogeo_set_freeplay","_neogeo_set_crop","_neogeo_set_sprlimit","_neogeo_run_frame","_neogeo_run_frame_ex","_neogeo_get_frame_ptr","_neogeo_get_width","_neogeo_get_height","_neogeo_get_audio_ptr","_neogeo_get_audio_samples","_neogeo_state_size","_neogeo_state_save","_neogeo_state_load","_neogeo_get_last_error"]' \
   -s EXPORTED_RUNTIME_METHODS='["HEAPU8","HEAP16","UTF8ToString"]' \
   "${SOURCES[@]}" \
   -o "${OUT_DIR}/geolith.js"

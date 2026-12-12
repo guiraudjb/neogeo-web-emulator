@@ -99,6 +99,7 @@
   const selectSystem = document.getElementById('select-system');
   const selectRegion = document.getElementById('select-region');
   const selectFrameskip = document.getElementById('select-frameskip');
+  const selectSprlimit = document.getElementById('select-sprlimit');
   const chkFreeplay = document.getElementById('chk-freeplay');
   const chkCrt = document.getElementById('chk-crt');
 
@@ -404,6 +405,9 @@
     const sysType = Number(selectSystem.value);
     const region = Number(selectRegion.value);
     Module._neogeo_set_freeplay(chkFreeplay.checked ? 1 : 0);
+    if (typeof Module._neogeo_set_sprlimit === 'function') {
+      Module._neogeo_set_sprlimit(Number(selectSprlimit.value) || 381);
+    }
 
     const ok = Module._neogeo_load(
       biosPtr,
@@ -731,6 +735,12 @@
       frameskipMode = selectFrameskip.value;
       consecutiveSkips = 0;
       fixedSkipCounter = 0;
+    });
+
+    selectSprlimit.addEventListener('change', () => {
+      if (Module && typeof Module._neogeo_set_sprlimit === 'function') {
+        Module._neogeo_set_sprlimit(Number(selectSprlimit.value) || 381);
+      }
     });
 
     chkFreeplay.addEventListener('change', () => {
