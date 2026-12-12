@@ -442,13 +442,14 @@ button:disabled {
 @media (orientation: portrait) {
   .play-area {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
     grid-template-areas:
       "screen screen"
       "sys    sys"
       "left   right";
-    padding: 6px 8px 10px;
-    gap: 8px;
+    padding: 8px 8px 16px;
+    gap: 14px 8px;
+    align-content: space-between;
     align-items: center;
   }
 

@@ -93,47 +93,63 @@ def check_layout(page, label: str):
 
 
 def run_touch_sequence(page):
-    """Simulate real pointer/touch presses on START, joystick, and button A."""
-    # Find visible START button
+    """Simulate real pointer/touch presses on COIN, START, joystick, and button A."""
+    # 1) Insert coin (required by MVS nullbios to go from CREDIT 0 -> CREDIT 1)
+    coin_btn = page.locator("button[data-btn='COIN']:visible").first
+    coin_box = coin_btn.bounding_box()
+    assert coin_box is not None, "Visible COIN button not found"
+
+    page.mouse.move(coin_box["x"] + coin_box["width"] / 2, coin_box["y"] + coin_box["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(180)
+    mask_coin = page.evaluate("() => window.__neogeoState.inputMask")
+    page.mouse.up()
+    print("COIN inputMask while pressed:", hex(mask_coin))
+    assert (mask_coin & (1 << 10)) != 0, f"COIN bit not set in inputMask: {hex(mask_coin)}"
+
+    page.wait_for_timeout(700)
+
+    # 2) Press START to enter game
     start_btn = page.locator("button[data-btn='START']:visible").first
     box = start_btn.bounding_box()
     assert box is not None, "Visible START button not found"
 
-    # Press START
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
-    page.wait_for_timeout(180)
+    page.wait_for_timeout(200)
     mask_start = page.evaluate("() => window.__neogeoState.inputMask")
     page.mouse.up()
     print("START inputMask while pressed:", hex(mask_start))
     assert (mask_start & (1 << 8)) != 0, f"START bit not set in inputMask: {hex(mask_start)}"
 
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(1200)
 
-    # Drag virtual joystick right
+    # 3) Drag virtual joystick right
     stick_box = page.locator("#virtual-stick").bounding_box()
     cx = stick_box["x"] + stick_box["width"] / 2
     cy = stick_box["y"] + stick_box["height"] / 2
     page.mouse.move(cx, cy)
     page.mouse.down()
     page.mouse.move(cx + 36, cy)
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(220)
     mask_stick = page.evaluate("() => window.__neogeoState.inputMask")
     page.mouse.up()
     print("STICK RIGHT inputMask while held:", hex(mask_stick))
     assert (mask_stick & (1 << 3)) != 0, f"RIGHT bit not set in inputMask: {hex(mask_stick)}"
 
-    # Press button A
+    page.wait_for_timeout(300)
+
+    # 4) Press button A
     btn_a = page.locator(".btn-a").bounding_box()
     page.mouse.move(btn_a["x"] + btn_a["width"] / 2, btn_a["y"] + btn_a["height"] / 2)
     page.mouse.down()
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(220)
     mask_a = page.evaluate("() => window.__neogeoState.inputMask")
     page.mouse.up()
     print("BTN A inputMask while pressed:", hex(mask_a))
     assert (mask_a & (1 << 4)) != 0, f"A bit not set in inputMask: {hex(mask_a)}"
 
-    page.wait_for_timeout(600)
+    page.wait_for_timeout(900)
 
 
 def main():
