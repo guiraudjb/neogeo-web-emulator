@@ -1,12 +1,11 @@
 /*
  * Neo Geo Web Emulator — Frontend Controller
- * Drives Geolith WebAssembly core + open-source ngdevkit nullbios
- * Desktop (keyboard, Gamepad API) + Mobile (multi-touch stick & 4-button pad)
+ * Auto-launches default cartridge fullscreen with touch controls enabled by default.
+ * Drives Geolith WebAssembly core + open-source ngdevkit nullbios.
  */
 (() => {
   'use strict';
 
-  // Bitmasks matching wasm/geolith_wasm.c
   const BTN = {
     UP:      1 << 0,
     DOWN:    1 << 1,
@@ -23,7 +22,7 @@
     TEST:    1 << 12,
   };
 
-  // Keyboard mapping using physical key codes (works on both AZERTY & QWERTY)
+  // Physical key codes (AZERTY + QWERTY friendly)
   const KEY_MAP = {
     ArrowUp:    BTN.UP,
     KeyW:       BTN.UP,
@@ -58,13 +57,15 @@
   const DEMOS_URL = 'roms/demos.json';
 
   // DOM elements
+  const arcadeRoot = document.getElementById('arcade-stage');
   const canvas = document.getElementById('screen');
   const ctx = canvas.getContext('2d', { alpha: false });
   const screenWrapper = document.getElementById('screen-wrapper');
   const screenOverlay = document.getElementById('screen-overlay');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayDesc = document.getElementById('overlay-desc');
-  const arcadeStage = document.getElementById('arcade-stage');
+  const overlayActions = document.getElementById('overlay-actions');
+  const audioUnlockBanner = document.getElementById('audio-unlock-banner');
 
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
@@ -83,9 +84,13 @@
   const dropzone = document.getElementById('dropzone');
 
   const btnAudio = document.getElementById('btn-audio');
-  const btnCrt = document.getElementById('btn-crt');
   const btnTouchToggle = document.getElementById('btn-touch-toggle');
   const btnFullscreen = document.getElementById('btn-fullscreen');
+  const btnDrawer = document.getElementById('btn-drawer');
+  const btnDrawerClose = document.getElementById('btn-drawer-close');
+  const drawerBackdrop = document.getElementById('drawer-backdrop');
+  const settingsDrawer = document.getElementById('settings-drawer');
+
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
   const btnSaveState = document.getElementById('btn-save-state');
@@ -94,8 +99,8 @@
   const selectSystem = document.getElementById('select-system');
   const selectRegion = document.getElementById('select-region');
   const chkFreeplay = document.getElementById('chk-freeplay');
+  const chkCrt = document.getElementById('chk-crt');
 
-  const touchControls = document.getElementById('touch-controls');
   const virtualStick = document.getElementById('virtual-stick');
   const stickPuck = document.getElementById('stick-puck');
 
@@ -103,28 +108,26 @@
   let Module = null;
   let openBiosBytes = null;
   let customBiosBytes = null;
-  let customBiosName = null;
   let currentRomBytes = null;
   let currentRomName = null;
   let demos = [];
 
   let running = false;
   let paused = false;
-  let rafId = 0;
   let lastFrameTime = 0;
   let accumulator = 0;
   let fpsFrames = 0;
   let fpsLastCheck = performance.now();
 
-  let imageData = ctx.createImageData(320, 224);
+  const imageData = ctx.createImageData(320, 224);
   let savedStateBuffer = null;
 
-  // Input masks (combined every frame)
+  // Input masks
   let keyboardMask = 0;
   let touchStickMask = 0;
   let touchButtonsMask = 0;
 
-  // Audio ring buffer (interleaved stereo Float32)
+  // Audio ring buffer
   const RING_FRAMES = 8192;
   const ringL = new Float32Array(RING_FRAMES);
   const ringR = new Float32Array(RING_FRAMES);
@@ -134,61 +137,82 @@
   let audioNode = null;
   let audioMuted = false;
 
+  // Expose lightweight telemetry for automated tests / debugging
+  window.__neogeoState = {
+    get running() { return running; },
+    get paused() { return paused; },
+    get rom() { return currentRomName; },
+    get inputMask() { return keyboardMask | touchStickMask | touchButtonsMask; },
+    framesRendered: 0,
+  };
+
   function setStatus(text, mode = 'idle') {
     statusText.textContent = text;
     statusDot.className = 'status-dot ' + mode;
   }
 
-  function isTouchDevice() {
-    return window.matchMedia('(pointer: coarse)').matches ||
-      'ontouchstart' in window ||
-      navigator.maxTouchPoints > 0;
+  function setDrawerOpen(open) {
+    settingsDrawer.classList.toggle('open', open);
+    settingsDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+    drawerBackdrop.classList.toggle('hidden', !open);
   }
 
-  function setTouchControlsVisible(visible) {
-    touchControls.classList.toggle('visible', visible);
-    btnTouchToggle.classList.toggle('active', visible);
-  }
-
-  // Audio setup (unlocked on first user interaction for iOS/Android)
-  function ensureAudio() {
-    if (audioCtx) {
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
+  function requestBrowserFullscreen() {
+    if (document.fullscreenElement) return;
+    const el = arcadeRoot;
+    const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (typeof fn === 'function') {
+      try {
+        const res = fn.call(el);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // Ignore on browsers (e.g., iOS Safari) that disallow element fullscreen
       }
-      return;
     }
+  }
+
+  function ensureAudio() {
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor) return;
 
-    audioCtx = new AudioContextCtor({ sampleRate: SAMPLE_RATE });
-    // ScriptProcessorNode ensures universal support on iOS Safari, Android Chrome & GitHub Pages
-    audioNode = audioCtx.createScriptProcessor(1024, 0, 2);
-    audioNode.onaudioprocess = (ev) => {
-      const outL = ev.outputBuffer.getChannelData(0);
-      const outR = ev.outputBuffer.getChannelData(1);
-      const len = outL.length;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AudioContextCtor({ sampleRate: SAMPLE_RATE });
+        audioNode = audioCtx.createScriptProcessor(1024, 0, 2);
+        audioNode.onaudioprocess = (ev) => {
+          const outL = ev.outputBuffer.getChannelData(0);
+          const outR = ev.outputBuffer.getChannelData(1);
+          const len = outL.length;
 
-      if (audioMuted || !running || paused) {
-        outL.fill(0);
-        outR.fill(0);
+          if (audioMuted || !running || paused) {
+            outL.fill(0);
+            outR.fill(0);
+            return;
+          }
+
+          for (let i = 0; i < len; i++) {
+            if (ringRead !== ringWrite) {
+              outL[i] = ringL[ringRead];
+              outR[i] = ringR[ringRead];
+              ringRead = (ringRead + 1) & (RING_FRAMES - 1);
+            } else {
+              outL[i] = 0;
+              outR[i] = 0;
+            }
+          }
+        };
+        audioNode.connect(audioCtx.destination);
+      } catch {
         return;
       }
+    }
 
-      for (let i = 0; i < len; i++) {
-        if (ringRead !== ringWrite) {
-          outL[i] = ringL[ringRead];
-          outR[i] = ringR[ringRead];
-          ringRead = (ringRead + 1) & (RING_FRAMES - 1);
-        } else {
-          outL[i] = 0;
-          outR[i] = 0;
-        }
-      }
-    };
-    audioNode.connect(audioCtx.destination);
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
+      audioCtx.resume().then(() => {
+        audioUnlockBanner.classList.add('hidden');
+      }).catch(() => {});
+    } else {
+      audioUnlockBanner.classList.add('hidden');
     }
   }
 
@@ -198,14 +222,13 @@
     if (totalSamples <= 0) return;
 
     const ptr = Module._neogeo_get_audio_ptr();
-    const startIdx = ptr >> 1; // int16 offset
+    const startIdx = ptr >> 1;
     const frames = totalSamples >> 1;
     const heap16 = Module.HEAP16;
 
     for (let i = 0; i < frames; i++) {
       const nextWrite = (ringWrite + 1) & (RING_FRAMES - 1);
       if (nextWrite === ringRead) {
-        // Drop oldest sample on buffer overflow to avoid latency drift
         ringRead = (ringRead + 1) & (RING_FRAMES - 1);
       }
       ringL[ringWrite] = heap16[startIdx + (i << 1)] / 32768.0;
@@ -224,7 +247,6 @@
       if (!gp) continue;
       let mask = 0;
 
-      // D-pad & left analog stick
       const axX = gp.axes[0] || 0;
       const axY = gp.axes[1] || 0;
       if (axY < -0.4 || gp.buttons[12]?.pressed) mask |= BTN.UP;
@@ -232,18 +254,16 @@
       if (axX < -0.4 || gp.buttons[14]?.pressed) mask |= BTN.LEFT;
       if (axX >  0.4 || gp.buttons[15]?.pressed) mask |= BTN.RIGHT;
 
-      // Standard gamepad buttons -> Neo Geo A / B / C / D
-      if (gp.buttons[0]?.pressed) mask |= BTN.A;      // Cross / A
-      if (gp.buttons[1]?.pressed) mask |= BTN.B;      // Circle / B
-      if (gp.buttons[2]?.pressed) mask |= BTN.C;      // Square / X
-      if (gp.buttons[3]?.pressed) mask |= BTN.D;      // Triangle / Y
+      if (gp.buttons[0]?.pressed) mask |= BTN.A;
+      if (gp.buttons[1]?.pressed) mask |= BTN.B;
+      if (gp.buttons[2]?.pressed) mask |= BTN.C;
+      if (gp.buttons[3]?.pressed) mask |= BTN.D;
       if (gp.buttons[8]?.pressed) mask |= BTN.COIN | BTN.SELECT;
       if (gp.buttons[9]?.pressed) mask |= BTN.START;
 
       if (idx === 0) p1 = mask;
       else p2 = mask;
     }
-
     return [p1, p2];
   }
 
@@ -266,11 +286,12 @@
     imageData.data.set(frameBytes);
     ctx.putImageData(imageData, 0, 0);
 
+    window.__neogeoState.framesRendered++;
     pushAudioFromWasm();
   }
 
   function mainLoop(now) {
-    rafId = requestAnimationFrame(mainLoop);
+    requestAnimationFrame(mainLoop);
     if (!running || paused) {
       lastFrameTime = now;
       return;
@@ -310,7 +331,6 @@
       return false;
     }
 
-    ensureAudio();
     ringRead = 0;
     ringWrite = 0;
 
@@ -348,6 +368,7 @@
       setStatus(`Erreur : ${errMsg}`, 'error');
       overlayTitle.textContent = 'Impossible de démarrer la cartouche';
       overlayDesc.textContent = errMsg;
+      overlayActions.classList.remove('hidden');
       screenOverlay.classList.remove('hidden');
       running = false;
       return false;
@@ -368,6 +389,11 @@
     btnSaveState.disabled = false;
     btnLoadState.disabled = true;
 
+    // Show non-blocking audio banner only if AudioContext hasn't been unlocked yet
+    if (!audioCtx || audioCtx.state === 'suspended') {
+      audioUnlockBanner.classList.remove('hidden');
+    }
+
     const sysLabel = sysType === 1 ? 'MVS' : 'AES';
     setStatus(`${romLabel} (${sysLabel})`, 'running');
     return true;
@@ -375,26 +401,34 @@
 
   async function loadDemoByIndex(index) {
     const demo = demos[index];
-    if (!demo) return;
-    setStatus(`Téléchargement de ${demo.title}…`, 'idle');
+    if (!demo) return false;
+    overlayTitle.textContent = `Chargement de ${demo.title}…`;
+    overlayDesc.textContent = 'Initialisation de la cartouche et du BIOS libre ngdevkit nullbios.';
+    setStatus(`Chargement de ${demo.title}…`, 'idle');
     try {
       const res = await fetch(demo.file);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buf = new Uint8Array(await res.arrayBuffer());
-      bootCartridge(buf, demo.title);
+      return bootCartridge(buf, demo.title);
     } catch (err) {
-      setStatus(`Échec chargement démo : ${err.message}`, 'error');
+      setStatus(`Échec chargement : ${err.message}`, 'error');
+      overlayTitle.textContent = 'Échec de chargement';
+      overlayDesc.textContent = err.message;
+      overlayActions.classList.remove('hidden');
+      screenOverlay.classList.remove('hidden');
+      return false;
     }
   }
 
   async function handleRomFile(file) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.neo')) {
-      setStatus('Format attendu : cartouche .neo (utilisez tools/zip_to_neo.py pour convertir un .zip)', 'error');
+      setStatus('Format attendu : .neo (convertissez un .zip avec tools/zip_to_neo.py)', 'error');
       return;
     }
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
+      setDrawerOpen(false);
       bootCartridge(buf, file.name);
     } catch (err) {
       setStatus(`Lecture fichier échouée : ${err.message}`, 'error');
@@ -405,7 +439,6 @@
     if (!file) return;
     try {
       customBiosBytes = new Uint8Array(await file.arrayBuffer());
-      customBiosName = file.name;
       biosBadge.textContent = `BIOS : ${file.name} (local)`;
       biosBadge.classList.remove('pill-free');
       if (currentRomBytes) {
@@ -418,11 +451,11 @@
     }
   }
 
-  // Virtual Joystick (multi-touch pointer tracking)
+  // Virtual 8-way Multi-Touch Joystick
   function setupVirtualStick() {
     let activePointerId = null;
-    const maxRadius = 42;
-    const deadzone = 12;
+    const maxRadius = 40;
+    const deadzone = 10;
 
     function updateStick(clientX, clientY) {
       const rect = virtualStick.getBoundingClientRect();
@@ -441,8 +474,7 @@
 
       let mask = 0;
       if (dist > deadzone) {
-        const angle = Math.atan2(dy, dx); // -PI..PI
-        // 8-way directional sectors (each 45 deg, overlapping diagonals nicely)
+        const angle = Math.atan2(dy, dx);
         if (Math.cos(angle) > 0.38)  mask |= BTN.RIGHT;
         if (Math.cos(angle) < -0.38) mask |= BTN.LEFT;
         if (Math.sin(angle) > 0.38)  mask |= BTN.DOWN;
@@ -483,7 +515,7 @@
     });
   }
 
-  // Multi-touch buttons (supports simultaneous A+B, thumb slides, Start/Coin)
+  // Multi-touch buttons (A/B/C/D + COIN + START)
   function setupTouchButtons() {
     const pointerToBtn = new Map();
     const buttons = Array.from(document.querySelectorAll('[data-btn]'));
@@ -527,9 +559,12 @@
     }
   }
 
-  // Keyboard bindings
   function setupKeyboard() {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && settingsDrawer.classList.contains('open')) {
+        setDrawerOpen(false);
+        return;
+      }
       if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
       const bit = KEY_MAP[e.code];
       if (bit) {
@@ -552,34 +587,42 @@
     });
   }
 
-  // UI Events
   function setupUI() {
-    setTouchControlsVisible(isTouchDevice());
+    // Touch controls enabled by default
+    arcadeRoot.classList.add('touch-enabled');
+    btnTouchToggle.classList.add('active');
 
-    btnTouchToggle.addEventListener('click', () => {
-      setTouchControlsVisible(!touchControls.classList.contains('visible'));
+    audioUnlockBanner.addEventListener('click', () => {
+      ensureAudio();
+      requestBrowserFullscreen();
     });
 
-    btnCrt.addEventListener('click', () => {
-      const on = !screenWrapper.classList.contains('crt-on');
-      screenWrapper.classList.toggle('crt-on', on);
-      btnCrt.classList.toggle('active', on);
+    btnTouchToggle.addEventListener('click', () => {
+      const enabled = arcadeRoot.classList.toggle('touch-enabled');
+      btnTouchToggle.classList.toggle('active', enabled);
+    });
+
+    btnDrawer.addEventListener('click', () => {
+      setDrawerOpen(!settingsDrawer.classList.contains('open'));
+    });
+    btnDrawerClose.addEventListener('click', () => setDrawerOpen(false));
+    drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    chkCrt.addEventListener('change', () => {
+      screenWrapper.classList.toggle('crt-on', chkCrt.checked);
     });
 
     btnAudio.addEventListener('click', () => {
       ensureAudio();
       audioMuted = !audioMuted;
-      btnAudio.innerHTML = audioMuted
-        ? '🔇 <span class="btn-label">Muet</span>'
-        : '🔊 <span class="btn-label">Son</span>';
+      btnAudio.textContent = audioMuted ? '🔇' : '🔊';
       btnAudio.classList.toggle('active', !audioMuted);
     });
-    btnAudio.classList.add('active');
 
     btnFullscreen.addEventListener('click', () => {
+      ensureAudio();
       if (!document.fullscreenElement) {
-        const target = arcadeStage.requestFullscreen ? arcadeStage : screenWrapper;
-        target.requestFullscreen?.().catch(() => {});
+        requestBrowserFullscreen();
       } else {
         document.exitFullscreen?.().catch(() => {});
       }
@@ -595,6 +638,7 @@
     btnReset.addEventListener('click', () => {
       if (!running || !Module) return;
       Module._neogeo_reset(1);
+      setDrawerOpen(false);
       setStatus(`${currentRomName} (Redémarré)`, 'running');
     });
 
@@ -616,6 +660,7 @@
       Module.HEAPU8.set(savedStateBuffer, ptr);
       const ok = Module._neogeo_state_load(ptr);
       Module._free(ptr);
+      setDrawerOpen(false);
       setStatus(ok ? 'État restauré' : 'Échec restauration état', ok ? 'running' : 'error');
     });
 
@@ -637,10 +682,13 @@
     });
 
     btnLoadDemo.addEventListener('click', () => {
+      ensureAudio();
+      setDrawerOpen(false);
       loadDemoByIndex(Number(selectDemo.value) || 0);
     });
 
     btnQuickStart.addEventListener('click', () => {
+      ensureAudio();
       loadDemoByIndex(Number(selectDemo.value) || 0);
     });
 
@@ -650,7 +698,6 @@
 
     btnResetBios.addEventListener('click', () => {
       customBiosBytes = null;
-      customBiosName = null;
       biosBadge.textContent = 'BIOS : ngdevkit nullbios (LGPL v3)';
       biosBadge.classList.add('pill-free');
       if (currentRomBytes) {
@@ -660,7 +707,6 @@
       }
     });
 
-    // Drag & Drop .neo files
     for (const evName of ['dragenter', 'dragover']) {
       dropzone.addEventListener(evName, (e) => {
         e.preventDefault();
@@ -679,7 +725,6 @@
     });
   }
 
-  // Bootstrap WASM + Open BIOS + Demo manifest
   async function bootstrap() {
     setupUI();
     setupKeyboard();
@@ -688,23 +733,22 @@
 
     try {
       if (typeof window.createGeolithModule !== 'function') {
-        throw new Error('core/geolith.js manquant — exécutez le workflow GitHub Actions ou ./wasm/build_wasm.sh');
+        throw new Error('core/geolith.js manquant — exécutez ./wasm/build_wasm.sh');
       }
 
-      setStatus('Chargement de Geolith WebAssembly…', 'idle');
+      setStatus('Chargement Geolith WASM…', 'idle');
       Module = await window.createGeolithModule();
       if (!Module._neogeo_init(SAMPLE_RATE)) {
         throw new Error('Échec initialisation neogeo_init');
       }
 
-      setStatus('Chargement du BIOS libre ngdevkit nullbios…', 'idle');
+      setStatus('Chargement BIOS libre…', 'idle');
       const biosRes = await fetch(OPEN_BIOS_URL);
       if (!biosRes.ok) {
         throw new Error(`Impossible de charger ${OPEN_BIOS_URL} (HTTP ${biosRes.status})`);
       }
       openBiosBytes = new Uint8Array(await biosRes.arrayBuffer());
 
-      // Load demos manifest
       try {
         const demoRes = await fetch(DEMOS_URL);
         if (demoRes.ok) {
@@ -723,28 +767,26 @@
           selectDemo.appendChild(opt);
         });
         demoDesc.textContent = demos[0].description || '';
-        btnQuickStart.textContent = `▶ Lancer ${demos[0].title}`;
         btnLoadDemo.disabled = false;
-        btnQuickStart.disabled = false;
+
+        // Start animation loop and auto-launch default game immediately!
+        requestAnimationFrame(mainLoop);
+        await loadDemoByIndex(0);
       } else {
         const opt = document.createElement('option');
         opt.value = '';
-        opt.textContent = 'Aucune démo intégrée (chargez un fichier .neo)';
+        opt.textContent = 'Aucune cartouche intégrée';
         selectDemo.appendChild(opt);
+        overlayTitle.textContent = 'Prêt à jouer';
+        overlayDesc.textContent = 'BIOS libre chargé. Sélectionnez une cartouche .neo.';
+        overlayActions.classList.remove('hidden');
+        requestAnimationFrame(mainLoop);
       }
-
-      overlayTitle.textContent = 'Prêt à jouer !';
-      overlayDesc.innerHTML =
-        'BIOS libre <strong>ngdevkit nullbios</strong> chargé (' +
-        Math.round(openBiosBytes.length / 1024) +
-        ' Ko). Lancez une démo homebrew ou chargez votre propre cartouche <code>.neo</code>.';
-      setStatus('Prêt — BIOS libre chargé', 'idle');
-
-      rafId = requestAnimationFrame(mainLoop);
     } catch (err) {
       console.error(err);
       overlayTitle.textContent = 'Erreur d’initialisation';
       overlayDesc.textContent = err.message;
+      overlayActions.classList.remove('hidden');
       setStatus(err.message, 'error');
     }
   }

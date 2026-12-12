@@ -3,145 +3,136 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d14">
+  <meta name="theme-color" content="#07090f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Neo Geo Web Emulator — BIOS Libre</title>
+  <title>Neo Geo Web — Neo Pétanque (BIOS Libre)</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="app" class="app-shell">
-    <!-- En-tête -->
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-badge">NEO·GEO</span>
-        <div class="brand-text">
-          <h1>Émulateur Web <span class="gold">BIOS Libre</span></h1>
-          <p class="subtitle">Geolith WebAssembly · <code>ngdevkit nullbios</code> (LGPL v3)</p>
-        </div>
+  <div id="arcade-stage" class="arcade-root touch-enabled">
+    <!-- Barre supérieure compacte -->
+    <header class="hud-bar">
+      <div class="hud-left">
+        <span class="neo-tag">NEO·GEO</span>
+        <span id="status-dot" class="status-dot idle"></span>
+        <span id="status-text" class="hud-title">Chargement…</span>
       </div>
-
-      <div class="topbar-actions">
-        <button id="btn-audio" class="icon-btn" type="button" title="Son activé / coupé" aria-label="Activer ou couper le son">
-          🔊 <span class="btn-label">Son</span>
-        </button>
-        <button id="btn-crt" class="icon-btn active" type="button" title="Filtre scanlines CRT" aria-label="Basculer le filtre CRT">
-          📺 <span class="btn-label">CRT</span>
-        </button>
-        <button id="btn-touch-toggle" class="icon-btn" type="button" title="Afficher/masquer les contrôles tactiles" aria-label="Afficher ou masquer le pad tactile">
-          🎮 <span class="btn-label">Tactile</span>
-        </button>
-        <button id="btn-fullscreen" class="icon-btn" type="button" title="Plein écran" aria-label="Plein écran">
-          ⛶ <span class="btn-label">Plein écran</span>
-        </button>
+      <div class="hud-right">
+        <span id="fps-counter" class="hud-pill">0 FPS</span>
+        <button id="btn-audio" class="hud-btn active" type="button" title="Son" aria-label="Activer ou couper le son">🔊</button>
+        <button id="btn-touch-toggle" class="hud-btn active" type="button" title="Commandes tactiles" aria-label="Afficher ou masquer les commandes tactiles">🎮</button>
+        <button id="btn-fullscreen" class="hud-btn" type="button" title="Plein écran" aria-label="Passer en plein écran">⛶</button>
+        <button id="btn-drawer" class="hud-btn" type="button" title="Menu et réglages" aria-label="Ouvrir le menu et les réglages">⚙️</button>
       </div>
     </header>
 
-    <!-- Zone principale : écran + contrôles -->
-    <main class="workspace">
-      <section class="arcade-stage" id="arcade-stage">
-        <div class="screen-bezel">
-          <div class="screen-wrapper crt-on" id="screen-wrapper">
-            <canvas id="screen" width="320" height="224" aria-label="Écran de l'émulateur Neo Geo"></canvas>
-            <div class="crt-overlay" aria-hidden="true"></div>
-
-            <!-- Écran d'accueil / statut -->
-            <div id="screen-overlay" class="screen-overlay">
-              <div class="overlay-card">
-                <div class="neo-logo-mini">MAX 330 MEGA · PRO-GEAR SPEC</div>
-                <h2 id="overlay-title">Initialisation du cœur Geolith…</h2>
-                <p id="overlay-desc">Chargement du moteur WebAssembly et du BIOS libre <strong>ngdevkit nullbios</strong>.</p>
-                <div class="overlay-actions">
-                  <button id="btn-quick-start" class="primary-btn" type="button" disabled>
-                    ▶ Lancer le jeu
-                  </button>
-                  <label class="secondary-btn file-btn">
-                    📂 Charger une ROM (.neo)
-                    <input id="input-rom-overlay" type="file" accept=".neo" hidden>
-                  </label>
-                </div>
-              </div>
-            </div>
+    <!-- Zone de jeu plein écran (écran + pad tactile) -->
+    <main class="play-area">
+      <!-- Contrôles tactiles gauche (stick + COIN en paysage) -->
+      <section class="pad-side pad-left" id="pad-left" aria-label="Joystick tactile">
+        <button class="sys-touch-btn landscape-only" data-btn="COIN" type="button">COIN / SEL</button>
+        <div id="virtual-stick" class="virtual-stick" role="application" aria-label="Joystick 8 directions">
+          <div class="stick-ring">
+            <span class="dir-marker dir-up">▲</span>
+            <span class="dir-marker dir-down">▼</span>
+            <span class="dir-marker dir-left">◀</span>
+            <span class="dir-marker dir-right">▶</span>
           </div>
-
-          <!-- Barre d'état sous l'écran -->
-          <div class="status-bar">
-            <span id="status-dot" class="status-dot idle"></span>
-            <span id="status-text" class="status-text">Prêt</span>
-            <span class="spacer"></span>
-            <span id="bios-badge" class="pill pill-free">BIOS : ngdevkit nullbios (LGPL v3)</span>
-            <span id="fps-counter" class="pill">0 FPS</span>
-          </div>
+          <div id="stick-puck" class="stick-puck"></div>
         </div>
+      </section>
 
-        <!-- Contrôles tactiles mobiles (multi-touch) -->
-        <div id="touch-controls" class="touch-controls" aria-label="Manette tactile Neo Geo">
-          <!-- Stick virtuel 8 directions -->
-          <div class="touch-left">
-            <div id="virtual-stick" class="virtual-stick" role="application" aria-label="Joystick 8 directions">
-              <div class="stick-ring">
-                <span class="dir-marker dir-up">▲</span>
-                <span class="dir-marker dir-down">▼</span>
-                <span class="dir-marker dir-left">◀</span>
-                <span class="dir-marker dir-right">▶</span>
+      <!-- Écran Neo Geo -->
+      <section class="screen-stage">
+        <div class="screen-wrapper crt-on" id="screen-wrapper">
+          <canvas id="screen" width="320" height="224" aria-label="Écran Neo Geo"></canvas>
+          <div class="crt-overlay" aria-hidden="true"></div>
+
+          <!-- Bannière discrète de déverrouillage audio mobile -->
+          <button id="audio-unlock-banner" class="audio-banner hidden" type="button">
+            🔊 Appuyez pour activer le son &amp; le plein écran
+          </button>
+
+          <!-- Overlay de chargement / erreur uniquement -->
+          <div id="screen-overlay" class="screen-overlay">
+            <div class="overlay-card">
+              <div class="neo-logo-mini">NEO·GEO · BIOS LIBRE (LGPL v3)</div>
+              <h2 id="overlay-title">Démarrage…</h2>
+              <p id="overlay-desc">Chargement de Geolith WebAssembly et du BIOS libre <strong>ngdevkit nullbios</strong>.</p>
+              <div id="overlay-actions" class="overlay-actions hidden">
+                <button id="btn-quick-start" class="primary-btn" type="button">▶ Relancer</button>
+                <label class="secondary-btn file-btn">
+                  📂 Charger .neo
+                  <input id="input-rom-overlay" type="file" accept=".neo" hidden>
+                </label>
               </div>
-              <div id="stick-puck" class="stick-puck"></div>
-            </div>
-          </div>
-
-          <!-- Boutons système centraux -->
-          <div class="touch-center">
-            <button class="sys-touch-btn" data-btn="COIN" type="button">COIN / SEL</button>
-            <button class="sys-touch-btn sys-start" data-btn="START" type="button">START</button>
-          </div>
-
-          <!-- 4 boutons Neo Geo A / B / C / D -->
-          <div class="touch-right">
-            <div class="neo-buttons" id="neo-buttons">
-              <button class="neo-btn btn-a" data-btn="A" type="button">A</button>
-              <button class="neo-btn btn-b" data-btn="B" type="button">B</button>
-              <button class="neo-btn btn-c" data-btn="C" type="button">C</button>
-              <button class="neo-btn btn-d" data-btn="D" type="button">D</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Panneau latéral / inférieur : cartouches, BIOS, système, aides -->
-      <aside class="control-panel">
-        <!-- Cartouche & Démos libres -->
+      <!-- Barre système portrait (COIN / START) -->
+      <section class="portrait-sys-row" aria-label="Boutons système">
+        <button class="sys-touch-btn" data-btn="COIN" type="button">COIN / SELECT</button>
+        <button class="sys-touch-btn sys-start" data-btn="START" type="button">START</button>
+      </section>
+
+      <!-- Contrôles tactiles droite (boutons A B C D + START en paysage) -->
+      <section class="pad-side pad-right" id="pad-right" aria-label="Boutons Neo Geo A B C D">
+        <button class="sys-touch-btn sys-start landscape-only" data-btn="START" type="button">START</button>
+        <div class="neo-buttons" id="neo-buttons">
+          <button class="neo-btn btn-a" data-btn="A" type="button">A</button>
+          <button class="neo-btn btn-b" data-btn="B" type="button">B</button>
+          <button class="neo-btn btn-c" data-btn="C" type="button">C</button>
+          <button class="neo-btn btn-d" data-btn="D" type="button">D</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tiroir de réglages (masqué par défaut pour garder 100 % d'écran au jeu) -->
+    <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside id="settings-drawer" class="settings-drawer" aria-label="Menu et réglages" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h2>Menu Neo Geo</h2>
+          <span id="bios-badge" class="pill pill-free">BIOS : ngdevkit nullbios (LGPL v3)</span>
+        </div>
+        <button id="btn-drawer-close" class="hud-btn" type="button" aria-label="Fermer le menu">✕</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Cartouche -->
         <div class="panel-card">
-          <h2>Cartouche (.neo)</h2>
+          <h3>Cartouche (.neo)</h3>
           <div class="field-row">
-            <label for="select-demo">Démos homebrew libres intégrées</label>
+            <label for="select-demo">Jeux / démos intégrés</label>
             <select id="select-demo">
-              <option value="">Chargement des démos…</option>
+              <option value="">Chargement…</option>
             </select>
           </div>
           <p id="demo-desc" class="hint"></p>
-
           <div class="btn-grid-2">
-            <button id="btn-load-demo" class="primary-btn" type="button" disabled>▶ Démarrer</button>
+            <button id="btn-load-demo" class="primary-btn" type="button" disabled>▶ Lancer</button>
             <label class="secondary-btn file-btn">
               📂 Ouvrir .neo
               <input id="input-rom" type="file" accept=".neo" hidden>
             </label>
           </div>
-
           <div id="dropzone" class="dropzone" tabindex="0">
-            Glissez-déposez un fichier <code>.neo</code> ici (exécuté 100 % en local dans votre navigateur).
+            Glissez-déposez un fichier <code>.neo</code> ici (100 % local).
           </div>
         </div>
 
-        <!-- Contrôle émulation -->
+        <!-- Émulation -->
         <div class="panel-card">
-          <h2>Émulation &amp; Système</h2>
-          <div class="btn-grid-4">
+          <h3>Émulation &amp; Affichage</h3>
+          <div class="btn-grid-2">
             <button id="btn-pause" class="tool-btn" type="button" disabled>⏸ Pause</button>
             <button id="btn-reset" class="tool-btn" type="button" disabled>↻ Reset</button>
-            <button id="btn-save-state" class="tool-btn" type="button" disabled>💾 Sauver</button>
-            <button id="btn-load-state" class="tool-btn" type="button" disabled>📥 Charger</button>
+            <button id="btn-save-state" class="tool-btn" type="button" disabled>💾 Sauver état</button>
+            <button id="btn-load-state" class="tool-btn" type="button" disabled>📥 Charger état</button>
           </div>
 
           <div class="settings-grid">
@@ -165,48 +156,42 @@
 
           <label class="checkbox-row">
             <input id="chk-freeplay" type="checkbox" checked>
-            <span>Mode Freeplay (crédits illimités en MVS)</span>
+            <span>Mode Freeplay (crédits illimités MVS)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="chk-crt" type="checkbox" checked>
+            <span>Filtre CRT scanlines</span>
           </label>
         </div>
 
         <!-- BIOS libre -->
         <div class="panel-card">
-          <h2>BIOS Neo Geo Libre</h2>
+          <h3>BIOS Neo Geo Libre</h3>
           <p class="hint">
-            Par défaut, l'émulateur utilise le BIOS 100 % open-source
-            <strong>ngdevkit nullbios</strong> (licence LGPL v3), compilé sans aucun code propriétaire SNK.
-            Il est conçu pour les homebrews et démos libres.
+            BIOS open-source <strong>ngdevkit nullbios</strong> (LGPL v3) embarqué par défaut, sans code propriétaire SNK.
           </p>
           <div class="btn-grid-2">
             <label class="secondary-btn file-btn">
-              🧩 BIOS .zip perso
+              🧩 BIOS .zip local
               <input id="input-bios" type="file" accept=".zip" hidden>
             </label>
             <button id="btn-reset-bios" class="tool-btn" type="button">↩ BIOS libre</button>
           </div>
         </div>
 
-        <!-- Aide contrôles -->
+        <!-- Commandes clavier / manette -->
         <div class="panel-card">
-          <h2>Commandes</h2>
+          <h3>Commandes PC &amp; Manette</h3>
           <ul class="key-list">
             <li><span>Directions</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ou <kbd>ZQSD</kbd>/<kbd>WASD</kbd></span></li>
-            <li><span>Boutons A · B · C · D</span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> (ou <kbd>W</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd>)</span></li>
-            <li><span>Start</span><span><kbd>Entrée</kbd> ou <kbd>Espace</kbd></span></li>
-            <li><span>Coin / Select</span><span><kbd>Shift</kbd> ou <kbd>5</kbd></span></li>
-            <li><span>Manette USB / Bluetooth</span><span>Détection automatique (Gamepad API)</span></li>
+            <li><span>A · B · C · D</span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> ou <kbd>W</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd></span></li>
+            <li><span>Start</span><span><kbd>Entrée</kbd> / <kbd>Espace</kbd></span></li>
+            <li><span>Coin / Select</span><span><kbd>Shift</kbd> / <kbd>5</kbd></span></li>
+            <li><span>Manette</span><span>USB / Bluetooth (Gamepad API)</span></li>
           </ul>
         </div>
-      </aside>
-    </main>
-
-    <footer class="footer">
-      <span>Cœur <a href="https://github.com/libretro/geolith-libretro" target="_blank" rel="noopener">Geolith</a> (BSD-3) compilé en WebAssembly</span>
-      <span>·</span>
-      <span>BIOS libre <a href="https://github.com/dciabrin/ngdevkit" target="_blank" rel="noopener">ngdevkit nullbios</a> (LGPL v3)</span>
-      <span>·</span>
-      <span>100 % client-side</span>
-    </footer>
+      </div>
+    </aside>
   </div>
 
   <script src="core/geolith.js"></script>

@@ -54,6 +54,22 @@ jobs:
           echo "=== Verified web/ bundle ==="
           ls -lh web/ web/core/ web/bios/ web/roms/
 
+      - name: Test emulator in mobile phone viewports (Playwright Chromium)
+        run: |
+          python3 -m venv /tmp/pw-venv
+          /tmp/pw-venv/bin/pip install -q playwright
+          /tmp/pw-venv/bin/playwright install chromium
+          /tmp/pw-venv/bin/playwright install-deps chromium
+          /tmp/pw-venv/bin/python tools/test_mobile.py --web-dir web --out-dir build/mobile-screenshots
+
+      - name: Upload mobile verification screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-verification-screenshots
+          path: build/mobile-screenshots/*.png
+          if-no-files-found: ignore
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
