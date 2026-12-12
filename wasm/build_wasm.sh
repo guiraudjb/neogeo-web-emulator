@@ -22,6 +22,22 @@ fi
 
 mkdir -p "${OUT_DIR}"
 
+# Enable hardware-level LSPC frameskip in cartridge mode (upstream gates skip_render to CD mode)
+python3 - "${GEOLITH_DIR}/src/geo_lspc.c" <<'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+src = p.read_text()
+old = "if (ngsys.cdmode && (!reg_envideo || skip_render))"
+new = "if (skip_render || (ngsys.cdmode && !reg_envideo))"
+if new not in src:
+    if old not in src:
+        raise SystemExit(f"Expected skip_render guard not found in {p}")
+    p.write_text(src.replace(old, new, 1))
+    print("Patched geo_lspc.c to enable cartridge-mode LSPC frameskip.")
+PYEOF
+
 SOURCES=(
   "${SCRIPT_DIR}/geolith_wasm.c"
   "${GEOLITH_DIR}/deps/miniz/miniz.c"
@@ -63,7 +79,7 @@ emcc -O3 -DNDEBUG \
   -s INITIAL_MEMORY=67108864 \
   -s MAXIMUM_MEMORY=536870912 \
   -s ENVIRONMENT=web \
-  -s EXPORTED_FUNCTIONS='["_malloc","_free","_neogeo_init","_neogeo_load","_neogeo_reset","_neogeo_set_input","_neogeo_set_freeplay","_neogeo_set_crop","_neogeo_run_frame","_neogeo_get_frame_ptr","_neogeo_get_width","_neogeo_get_height","_neogeo_get_audio_ptr","_neogeo_get_audio_samples","_neogeo_state_size","_neogeo_state_save","_neogeo_state_load","_neogeo_get_last_error"]' \
+  -s EXPORTED_FUNCTIONS='["_malloc","_free","_neogeo_init","_neogeo_load","_neogeo_reset","_neogeo_set_input","_neogeo_set_freeplay","_neogeo_set_crop","_neogeo_run_frame","_neogeo_run_frame_ex","_neogeo_get_frame_ptr","_neogeo_get_width","_neogeo_get_height","_neogeo_get_audio_ptr","_neogeo_get_audio_samples","_neogeo_state_size","_neogeo_state_save","_neogeo_state_load","_neogeo_get_last_error"]' \
   -s EXPORTED_RUNTIME_METHODS='["HEAPU8","HEAP16","UTF8ToString"]' \
   "${SOURCES[@]}" \
   -o "${OUT_DIR}/geolith.js"

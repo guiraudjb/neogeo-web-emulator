@@ -293,11 +293,17 @@ void neogeo_set_crop(int enabled) {
 }
 
 EMSCRIPTEN_KEEPALIVE
-void neogeo_run_frame(void) {
+void neogeo_run_frame_ex(int skip_video) {
     if (!emulator_ready) return;
 
     audio_samples = 0;
+    geo_lspc_set_skip_render(skip_video ? 1u : 0u);
     geo_exec();
+    geo_lspc_set_skip_render(0u);
+
+    if (skip_video) {
+        return;
+    }
 
     /* Convert XRGB8888 (0xFFRRGGBB) from vbuf into Canvas RGBA8888 */
     const int x_start = crop_overscan ? 8 : 0;
@@ -323,6 +329,11 @@ void neogeo_run_frame(void) {
             dst += 4;
         }
     }
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neogeo_run_frame(void) {
+    neogeo_run_frame_ex(0);
 }
 
 EMSCRIPTEN_KEEPALIVE

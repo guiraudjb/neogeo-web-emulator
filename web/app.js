@@ -98,6 +98,7 @@
 
   const selectSystem = document.getElementById('select-system');
   const selectRegion = document.getElementById('select-region');
+  const selectFrameskip = document.getElementById('select-frameskip');
   const chkFreeplay = document.getElementById('chk-freeplay');
   const chkCrt = document.getElementById('chk-crt');
 
@@ -116,8 +117,16 @@
   let paused = false;
   let lastFrameTime = 0;
   let accumulator = 0;
-  let fpsFrames = 0;
+  let fpsRendered = 0;
+  let fpsSkipped = 0;
   let fpsLastCheck = performance.now();
+
+  // Auto-frameskip state
+  const MAX_AUTO_SKIP = 4;
+  let frameskipMode = 'auto'; // 'auto' | '0' | '1' | '2'
+  let consecutiveSkips = 0;
+  let fixedSkipCounter = 0;
+  let emaRenderMs = 8.0;
 
   const imageData = ctx.createImageData(320, 224);
   let savedStateBuffer = null;
@@ -143,7 +152,9 @@
     get paused() { return paused; },
     get rom() { return currentRomName; },
     get inputMask() { return keyboardMask | touchStickMask | touchButtonsMask; },
+    get frameskipMode() { return frameskipMode; },
     framesRendered: 0,
+    framesSkipped: 0,
   };
 
   function setStatus(text, mode = 'idle') {
@@ -275,18 +286,33 @@
     Module._neogeo_set_input(1, gp2);
   }
 
-  function stepFrame() {
+  function stepFrame(skipVideo = false) {
     updateInputs();
-    Module._neogeo_run_frame();
+    const t0 = performance.now();
+    if (typeof Module._neogeo_run_frame_ex === 'function') {
+      Module._neogeo_run_frame_ex(skipVideo ? 1 : 0);
+    } else {
+      Module._neogeo_run_frame();
+      skipVideo = false;
+    }
 
-    const framePtr = Module._neogeo_get_frame_ptr();
-    const w = Module._neogeo_get_width();
-    const h = Module._neogeo_get_height();
-    const frameBytes = Module.HEAPU8.subarray(framePtr, framePtr + w * h * 4);
-    imageData.data.set(frameBytes);
-    ctx.putImageData(imageData, 0, 0);
+    if (!skipVideo) {
+      const framePtr = Module._neogeo_get_frame_ptr();
+      const w = Module._neogeo_get_width();
+      const h = Module._neogeo_get_height();
+      const frameBytes = Module.HEAPU8.subarray(framePtr, framePtr + w * h * 4);
+      imageData.data.set(frameBytes);
+      ctx.putImageData(imageData, 0, 0);
+      window.__neogeoState.framesRendered++;
+      fpsRendered++;
 
-    window.__neogeoState.framesRendered++;
+      const elapsed = performance.now() - t0;
+      emaRenderMs = emaRenderMs * 0.85 + elapsed * 0.15;
+    } else {
+      window.__neogeoState.framesSkipped++;
+      fpsSkipped++;
+    }
+
     pushAudioFromWasm();
   }
 
@@ -299,22 +325,51 @@
 
     const targetFps = Number(selectSystem.value) === 1 ? 59.185606 : 59.599484;
     const frameDuration = 1000 / targetFps;
-    const dt = Math.min(now - lastFrameTime, 100);
+    const dt = Math.min(now - lastFrameTime, 120);
     lastFrameTime = now;
     accumulator += dt;
 
+    const maxSteps = frameskipMode === 'auto' ? (MAX_AUTO_SKIP + 1) : 3;
     let steps = 0;
-    while (accumulator >= frameDuration && steps < 3) {
-      stepFrame();
+
+    while (accumulator >= frameDuration && steps < maxSteps) {
+      const remainingAfter = accumulator - frameDuration;
+      let skipVideo = false;
+
+      if (frameskipMode === 'auto') {
+        const behindSchedule = remainingAfter >= frameDuration && steps < maxSteps - 1;
+        const cpuOverloaded = emaRenderMs > frameDuration * 0.90 && consecutiveSkips < MAX_AUTO_SKIP;
+        if ((behindSchedule || cpuOverloaded) && consecutiveSkips < MAX_AUTO_SKIP) {
+          skipVideo = true;
+          consecutiveSkips++;
+        } else {
+          consecutiveSkips = 0;
+        }
+      } else {
+        const fixedN = Number(frameskipMode) || 0;
+        if (fixedN > 0) {
+          skipVideo = fixedSkipCounter < fixedN;
+          fixedSkipCounter = (fixedSkipCounter + 1) % (fixedN + 1);
+        }
+      }
+
+      stepFrame(skipVideo);
       accumulator -= frameDuration;
       steps++;
-      fpsFrames++;
+    }
+
+    // Prevent spiral of death if tab was backgrounded or device stalled badly
+    if (accumulator > frameDuration * 3) {
+      accumulator = 0;
     }
 
     if (now - fpsLastCheck >= 500) {
-      const fps = Math.round((fpsFrames * 1000) / (now - fpsLastCheck));
-      fpsCounter.textContent = `${fps} FPS`;
-      fpsFrames = 0;
+      const elapsedSec = (now - fpsLastCheck) / 1000;
+      const drawFps = Math.round(fpsRendered / elapsedSec);
+      const skipFps = Math.round(fpsSkipped / elapsedSec);
+      fpsCounter.textContent = skipFps > 0 ? `${drawFps} FPS · FS` : `${drawFps} FPS`;
+      fpsRendered = 0;
+      fpsSkipped = 0;
       fpsLastCheck = now;
     }
   }
@@ -670,6 +725,12 @@
 
     selectRegion.addEventListener('change', () => {
       if (currentRomBytes) bootCartridge(currentRomBytes, currentRomName);
+    });
+
+    selectFrameskip.addEventListener('change', () => {
+      frameskipMode = selectFrameskip.value;
+      consecutiveSkips = 0;
+      fixedSkipCounter = 0;
     });
 
     chkFreeplay.addEventListener('change', () => {

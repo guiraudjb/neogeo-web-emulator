@@ -197,6 +197,16 @@ def main():
             print("[portrait playing] canvas stats:", play_stats)
             page.screenshot(path=str(args.out_dir / "mobile-portrait-playing.png"))
             assert play_stats["state"]["framesRendered"] > boot_stats["state"]["framesRendered"] + 30
+
+            # Verify hardware LSPC frameskip path (neogeo_run_frame_ex(1)) works cleanly
+            page.select_option("#select-frameskip", "1", force=True)
+            page.wait_for_timeout(450)
+            fs_stats = page.evaluate(
+                "() => ({ mode: window.__neogeoState.frameskipMode, skipped: window.__neogeoState.framesSkipped, rendered: window.__neogeoState.framesRendered })"
+            )
+            print("[portrait frameskip=1] stats:", fs_stats)
+            assert fs_stats["mode"] == "1" and fs_stats["skipped"] >= 5, f"Frameskip did not engage: {fs_stats}"
+            page.select_option("#select-frameskip", "auto", force=True)
             context.close()
 
             # 2) Mobile Landscape (844x390)
