@@ -54,6 +54,7 @@ emcc -O3 -DNDEBUG \
   -I"${GEOLITH_DIR}/src" \
   -I"${GEOLITH_DIR}/deps" \
   -I"${GEOLITH_DIR}/deps/miniz" \
+  -I"${GEOLITH_DIR}/deps/libretro-common/include" \
   -Wall -Wno-sign-compare -Wno-unused-variable -Wno-unused-function \
   -Wno-uninitialized -Wno-strict-aliasing -Wno-overflow \
   -s MODULARIZE=1 \
