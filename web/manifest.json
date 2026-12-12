@@ -1,0 +1,10 @@
+{
+  "name": "Neo Geo Web Emulator — Open BIOS",
+  "short_name": "NeoGeo Web",
+  "description": "Émulateur Neo Geo (Geolith WASM) avec BIOS 100 % libre (ngdevkit nullbios) pour ordinateur et téléphone portable.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0d14",
+  "theme_color": "#0b0d14",
+  "orientation": "any"
+}

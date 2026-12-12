@@ -1,0 +1,10 @@
+build/
+web/core/geolith.js
+web/core/geolith.wasm
+web/bios/neogeo-nullbios.zip
+web/roms/*.neo
+*.o
+*.elf
+*.wasm
+.DS_Store
+__pycache__/
