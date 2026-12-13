@@ -20,6 +20,7 @@
         <span id="status-text" class="hud-title">Chargement…</span>
       </div>
       <div class="hud-right">
+        <span id="gamepad-badge" class="hud-pill hud-pill-pad hidden" title="Manettes détectées">🎮 0P</span>
         <span id="fps-counter" class="hud-pill">0 FPS</span>
         <button id="btn-audio" class="hud-btn active" type="button" title="Son" aria-label="Activer ou couper le son">🔊</button>
         <button id="btn-touch-toggle" class="hud-btn active" type="button" title="Commandes tactiles" aria-label="Afficher ou masquer les commandes tactiles">🎮</button>
@@ -50,10 +51,16 @@
           <canvas id="screen" width="320" height="224" aria-label="Écran Neo Geo"></canvas>
           <div class="crt-overlay" aria-hidden="true"></div>
 
-          <!-- Bannière discrète de déverrouillage audio mobile -->
+          <!-- Bannière discrète de déverrouillage audio mobile / Xbox -->
           <button id="audio-unlock-banner" class="audio-banner hidden" type="button">
             🔊 Appuyez pour activer le son &amp; le plein écran
           </button>
+
+          <!-- Aide discrète Xbox Edge (disparaît dès la 1re pression manette) -->
+          <div id="xbox-hint-banner" class="xbox-hint hidden" role="status">
+            <span>🎮 <strong>Xbox Edge</strong> : appuyez sur <kbd>☰</kbd> → <em>Utiliser les contrôles de jeu</em> · <kbd>LB</kbd>+<kbd>RB</kbd> Menu émulateur</span>
+            <button id="btn-xbox-hint-close" class="xbox-hint-close" type="button" aria-label="Masquer l'aide">✕</button>
+          </div>
 
           <!-- Overlay de chargement / erreur uniquement -->
           <div id="screen-overlay" class="screen-overlay">
@@ -197,15 +204,16 @@
           </div>
         </div>
 
-        <!-- Commandes clavier / manette -->
+        <!-- Commandes clavier / manette / Xbox -->
         <div class="panel-card">
-          <h3>Commandes PC &amp; Manette</h3>
+          <h3>Commandes Xbox, Manette &amp; PC</h3>
           <ul class="key-list">
-            <li><span>Directions</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> ou <kbd>ZQSD</kbd>/<kbd>WASD</kbd></span></li>
-            <li><span>A · B · C · D</span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> ou <kbd>W</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd></span></li>
-            <li><span>Start</span><span><kbd>Entrée</kbd> / <kbd>Espace</kbd></span></li>
-            <li><span>Coin / Select</span><span><kbd>Shift</kbd> / <kbd>5</kbd></span></li>
-            <li><span>Manette</span><span>USB / Bluetooth (Gamepad API)</span></li>
+            <li><span>Directions</span><span>Stick gauche / Croix · <kbd>↑↓←→</kbd> · <kbd>ZQSD</kbd></span></li>
+            <li><span>A · B · C · D</span><span>Xbox <kbd>A</kbd><kbd>B</kbd><kbd>X</kbd><kbd>Y</kbd> · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd></span></li>
+            <li><span>Start / Pause</span><span>Xbox <kbd>☰</kbd> · <kbd>Entrée</kbd> / <kbd>Espace</kbd></span></li>
+            <li><span>Coin / Select</span><span>Xbox <kbd>⧉</kbd> · <kbd>Shift</kbd> / <kbd>5</kbd></span></li>
+            <li><span>Menu émulateur</span><span>Xbox <kbd>LB</kbd>+<kbd>RB</kbd> (navigable à la manette)</span></li>
+            <li><span>2 Joueurs</span><span>2 manettes Xbox / USB / Bluetooth</span></li>
           </ul>
         </div>
       </div>

@@ -66,6 +66,9 @@
   const overlayDesc = document.getElementById('overlay-desc');
   const overlayActions = document.getElementById('overlay-actions');
   const audioUnlockBanner = document.getElementById('audio-unlock-banner');
+  const xboxHintBanner = document.getElementById('xbox-hint-banner');
+  const btnXboxHintClose = document.getElementById('btn-xbox-hint-close');
+  const gamepadBadge = document.getElementById('gamepad-badge');
 
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
@@ -132,10 +135,25 @@
   const imageData = ctx.createImageData(320, 224);
   let savedStateBuffer = null;
 
+  // Platform & Xbox / Gamepad detection
+  const isXbox = /xbox/i.test(navigator.userAgent || '');
+  const isTouchDevice = !isXbox && ((navigator.maxTouchPoints > 0) || ('ontouchstart' in window));
+  let gamepadsConnected = 0;
+  let xboxHintDismissed = false;
+  let hudHideTimer = null;
+
+  // Gamepad UI navigation state (LB+RB toggles settings drawer, D-Pad/A/B navigates inside)
+  let prevMenuCombo = false;
+  let drawerNavPrev = 0;
+  let drawerNavLastMove = 0;
+  let drawerFocusIdx = -1;
+
   // Input masks
   let keyboardMask = 0;
   let touchStickMask = 0;
   let touchButtonsMask = 0;
+  let lastGamepadP1 = 0;
+  let lastGamepadP2 = 0;
 
   // Audio ring buffer
   const RING_FRAMES = 8192;
@@ -152,8 +170,13 @@
     get running() { return running; },
     get paused() { return paused; },
     get rom() { return currentRomName; },
-    get inputMask() { return keyboardMask | touchStickMask | touchButtonsMask; },
+    get inputMask() { return keyboardMask | touchStickMask | touchButtonsMask | lastGamepadP1; },
+    get p2InputMask() { return lastGamepadP2; },
     get frameskipMode() { return frameskipMode; },
+    get isXbox() { return isXbox; },
+    get gamepadsConnected() { return gamepadsConnected; },
+    get touchEnabled() { return arcadeRoot.classList.contains('touch-enabled'); },
+    get drawerOpen() { return settingsDrawer.classList.contains('open'); },
     framesRendered: 0,
     framesSkipped: 0,
   };
@@ -163,10 +186,62 @@
     statusDot.className = 'status-dot ' + mode;
   }
 
+  function setTouchEnabled(enabled) {
+    arcadeRoot.classList.toggle('touch-enabled', enabled);
+    btnTouchToggle.classList.toggle('active', enabled);
+  }
+
+  function showHudTemporarily() {
+    arcadeRoot.classList.remove('hud-hidden');
+    if (hudHideTimer) {
+      clearTimeout(hudHideTimer);
+      hudHideTimer = null;
+    }
+    if ((isXbox || gamepadsConnected > 0) && !arcadeRoot.classList.contains('touch-enabled') && !settingsDrawer.classList.contains('open')) {
+      hudHideTimer = setTimeout(() => {
+        if (!settingsDrawer.classList.contains('open') && running && (isXbox || gamepadsConnected > 0)) {
+          arcadeRoot.classList.add('hud-hidden');
+        }
+      }, 4500);
+    }
+  }
+
+  function getDrawerFocusables() {
+    return Array.from(
+      settingsDrawer.querySelectorAll('button:not(:disabled), select:not(:disabled), input[type="checkbox"]:not(:disabled), label.file-btn')
+    ).filter((el) => el.offsetParent !== null);
+  }
+
+  function clearDrawerGpFocus() {
+    settingsDrawer.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus'));
+    drawerFocusIdx = -1;
+  }
+
+  function focusDrawerItem(index) {
+    const items = getDrawerFocusables();
+    if (!items.length) return;
+    clearDrawerGpFocus();
+    drawerFocusIdx = ((index % items.length) + items.length) % items.length;
+    const target = items[drawerFocusIdx];
+    target.classList.add('gp-focus');
+    target.focus({ preventScroll: false });
+    target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
   function setDrawerOpen(open) {
     settingsDrawer.classList.toggle('open', open);
     settingsDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
     drawerBackdrop.classList.toggle('hidden', !open);
+    if (open) {
+      arcadeRoot.classList.remove('hud-hidden');
+      if (hudHideTimer) { clearTimeout(hudHideTimer); hudHideTimer = null; }
+      if (gamepadsConnected > 0 || isXbox) {
+        focusDrawerItem(0);
+      }
+    } else {
+      clearDrawerGpFocus();
+      showHudTemporarily();
+    }
   }
 
   function requestBrowserFullscreen() {
@@ -249,39 +324,139 @@
     }
   }
 
+  function updateGamepadBadge(count) {
+    if (count === gamepadsConnected) return;
+    gamepadsConnected = count;
+    if (count > 0) {
+      gamepadBadge.textContent = count >= 2 ? '🎮 2P' : '🎮 1P';
+      gamepadBadge.classList.remove('hidden');
+      if (!isTouchDevice) {
+        setTouchEnabled(false);
+        showHudTemporarily();
+      }
+    } else {
+      gamepadBadge.classList.add('hidden');
+      arcadeRoot.classList.remove('hud-hidden');
+    }
+  }
+
+  function readPadMask(gp) {
+    let mask = 0;
+    const axX = gp.axes[0] || 0;
+    const axY = gp.axes[1] || 0;
+    const dz = 0.28;
+    if (axY < -dz || gp.buttons[12]?.pressed) mask |= BTN.UP;
+    if (axY >  dz || gp.buttons[13]?.pressed) mask |= BTN.DOWN;
+    if (axX < -dz || gp.buttons[14]?.pressed) mask |= BTN.LEFT;
+    if (axX >  dz || gp.buttons[15]?.pressed) mask |= BTN.RIGHT;
+
+    if (gp.buttons[0]?.pressed) mask |= BTN.A;
+    if (gp.buttons[1]?.pressed) mask |= BTN.B;
+    if (gp.buttons[2]?.pressed) mask |= BTN.C;
+    if (gp.buttons[3]?.pressed) mask |= BTN.D;
+    if (gp.buttons[8]?.pressed) mask |= BTN.COIN | BTN.SELECT;
+    if (gp.buttons[9]?.pressed) mask |= BTN.START;
+    return mask;
+  }
+
+  function handleDrawerGamepad(mask) {
+    const now = performance.now();
+    const rising = mask & ~drawerNavPrev;
+    const dirHeld = mask & (BTN.UP | BTN.DOWN | BTN.LEFT | BTN.RIGHT);
+    const repeatOk = dirHeld && (now - drawerNavLastMove > 180);
+    drawerNavPrev = mask;
+
+    const act = rising | (repeatOk ? dirHeld : 0);
+    if (!act) return;
+
+    if (act & BTN.UP) {
+      drawerNavLastMove = now;
+      focusDrawerItem(drawerFocusIdx <= 0 ? getDrawerFocusables().length - 1 : drawerFocusIdx - 1);
+    } else if (act & BTN.DOWN) {
+      drawerNavLastMove = now;
+      focusDrawerItem(drawerFocusIdx + 1);
+    } else if (act & (BTN.LEFT | BTN.RIGHT)) {
+      const items = getDrawerFocusables();
+      const el = items[drawerFocusIdx];
+      if (el && el.tagName === 'SELECT') {
+        drawerNavLastMove = now;
+        const delta = (act & BTN.RIGHT) ? 1 : -1;
+        el.selectedIndex = (el.selectedIndex + el.options.length + delta) % el.options.length;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else if (rising & BTN.A) {
+      const items = getDrawerFocusables();
+      const el = items[drawerFocusIdx];
+      if (el) {
+        if (el.tagName === 'SELECT') {
+          el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          el.click();
+        }
+      }
+    } else if (rising & BTN.B) {
+      setDrawerOpen(false);
+    }
+  }
+
   function pollGamepad() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const raw = navigator.getGamepads ? navigator.getGamepads() : [];
+    const connected = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] && raw[i].connected) connected.push(raw[i]);
+    }
+    updateGamepadBadge(connected.length);
+
     let p1 = 0;
     let p2 = 0;
+    let menuCombo = false;
 
-    for (let idx = 0; idx < pads.length && idx < 2; idx++) {
-      const gp = pads[idx];
-      if (!gp) continue;
-      let mask = 0;
-
-      const axX = gp.axes[0] || 0;
-      const axY = gp.axes[1] || 0;
-      if (axY < -0.4 || gp.buttons[12]?.pressed) mask |= BTN.UP;
-      if (axY >  0.4 || gp.buttons[13]?.pressed) mask |= BTN.DOWN;
-      if (axX < -0.4 || gp.buttons[14]?.pressed) mask |= BTN.LEFT;
-      if (axX >  0.4 || gp.buttons[15]?.pressed) mask |= BTN.RIGHT;
-
-      if (gp.buttons[0]?.pressed) mask |= BTN.A;
-      if (gp.buttons[1]?.pressed) mask |= BTN.B;
-      if (gp.buttons[2]?.pressed) mask |= BTN.C;
-      if (gp.buttons[3]?.pressed) mask |= BTN.D;
-      if (gp.buttons[8]?.pressed) mask |= BTN.COIN | BTN.SELECT;
-      if (gp.buttons[9]?.pressed) mask |= BTN.START;
-
-      if (idx === 0) p1 = mask;
-      else p2 = mask;
+    if (connected[0]) {
+      p1 = readPadMask(connected[0]);
+      if (connected[0].buttons[4]?.pressed && connected[0].buttons[5]?.pressed) {
+        menuCombo = true;
+      }
     }
+    if (connected[1]) {
+      p2 = readPadMask(connected[1]);
+      if (connected[1].buttons[4]?.pressed && connected[1].buttons[5]?.pressed) {
+        menuCombo = true;
+      }
+    }
+
+    // LB + RB toggles emulator Settings Drawer on Xbox / Gamepad
+    if (menuCombo && !prevMenuCombo) {
+      setDrawerOpen(!settingsDrawer.classList.contains('open'));
+    }
+    prevMenuCombo = menuCombo;
+
+    if (p1 !== 0 || p2 !== 0) {
+      ensureAudio();
+      if (!xboxHintDismissed && xboxHintBanner && !xboxHintBanner.classList.contains('hidden')) {
+        xboxHintDismissed = true;
+        xboxHintBanner.classList.add('hidden');
+      }
+      if (!settingsDrawer.classList.contains('open') && !arcadeRoot.classList.contains('hud-hidden') && !hudHideTimer) {
+        showHudTemporarily();
+      }
+    }
+
+    lastGamepadP1 = p1;
+    lastGamepadP2 = p2;
     return [p1, p2];
   }
 
   function updateInputs() {
     if (!Module) return;
     const [gp1, gp2] = pollGamepad();
+    if (settingsDrawer.classList.contains('open')) {
+      handleDrawerGamepad(gp1 | gp2);
+      Module._neogeo_set_input(0, 0);
+      Module._neogeo_set_input(1, 0);
+      return;
+    }
+    drawerNavPrev = 0;
     const p1 = keyboardMask | touchStickMask | touchButtonsMask | gp1;
     Module._neogeo_set_input(0, p1);
     Module._neogeo_set_input(1, gp2);
@@ -319,7 +494,15 @@
 
   function mainLoop(now) {
     requestAnimationFrame(mainLoop);
-    if (!running || paused) {
+    if (!running) {
+      lastFrameTime = now;
+      return;
+    }
+    if (paused) {
+      const [gp1, gp2] = pollGamepad();
+      if (settingsDrawer.classList.contains('open')) {
+        handleDrawerGamepad(gp1 | gp2);
+      }
       lastFrameTime = now;
       return;
     }
@@ -647,18 +830,47 @@
   }
 
   function setupUI() {
-    // Touch controls enabled by default
-    arcadeRoot.classList.add('touch-enabled');
-    btnTouchToggle.classList.add('active');
+    if (isXbox) {
+      // Xbox TV console mode: hide touch overlay, default to AES Console (direct menu + pause, no coins needed)
+      arcadeRoot.classList.add('xbox-mode');
+      setTouchEnabled(false);
+      selectSystem.value = '0';
+      audioUnlockBanner.textContent = '🔊 Appuyez sur A pour activer le son & le plein écran';
+      if (xboxHintBanner) xboxHintBanner.classList.remove('hidden');
+    } else {
+      // Touch controls enabled by default (auto-hidden when a gamepad connects on desktop)
+      setTouchEnabled(true);
+    }
+
+    if (btnXboxHintClose) {
+      btnXboxHintClose.addEventListener('click', () => {
+        xboxHintDismissed = true;
+        xboxHintBanner.classList.add('hidden');
+      });
+    }
+
+    window.addEventListener('gamepadconnected', () => {
+      pollGamepad();
+    });
+    window.addEventListener('gamepaddisconnected', () => {
+      pollGamepad();
+    });
+    window.addEventListener('mousemove', () => {
+      if (arcadeRoot.classList.contains('hud-hidden')) {
+        showHudTemporarily();
+      }
+    }, { passive: true });
 
     audioUnlockBanner.addEventListener('click', () => {
       ensureAudio();
       requestBrowserFullscreen();
+      showHudTemporarily();
     });
 
     btnTouchToggle.addEventListener('click', () => {
-      const enabled = arcadeRoot.classList.toggle('touch-enabled');
-      btnTouchToggle.classList.toggle('active', enabled);
+      const enabled = !arcadeRoot.classList.contains('touch-enabled');
+      setTouchEnabled(enabled);
+      if (enabled) arcadeRoot.classList.remove('hud-hidden');
     });
 
     btnDrawer.addEventListener('click', () => {
